@@ -1,0 +1,37 @@
+{
+  "name": "image-compressor",
+  "version": "1.0.0",
+  "description": "本地图片压缩工具 - 批量压缩并替换原文件",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder",
+    "build:mac": "electron-builder --mac",
+    "build:win": "electron-builder --win",
+    "build:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "^28.0.0",
+    "electron-builder": "^24.9.1"
+  },
+  "build": {
+    "appId": "com.image-compressor.app",
+    "productName": "图片压缩工具",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer/**/*"
+    ],
+    "mac": {
+      "target": "dmg",
+      "icon": "renderer/icon.png"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "renderer/icon.ico"
+    }
+  }
+}

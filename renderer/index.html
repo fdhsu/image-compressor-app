@@ -1,0 +1,1869 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>图片压缩工具 - 批量压缩</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/upng-js@2.1.0/UPNG.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f5f7fa;
+    --card: #fff;
+    --primary: #4f6ef7;
+    --primary-hover: #3b5de7;
+    --danger: #ef4444;
+    --text: #1e293b;
+    --text-secondary: #64748b;
+    --border: #e2e8f0;
+    --success: #22c55e;
+    --warning: #f59e0b;
+    --shadow: 0 1px 3px rgba(0,0,0,.08), 0 1px 2px rgba(0,0,0,.06);
+    --shadow-lg: 0 10px 25px rgba(0,0,0,.1);
+    --radius: 12px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    line-height: 1.6;
+  }
+
+  .container {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 40px 20px 60px;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 36px;
+  }
+  header h1 { font-size: 28px; font-weight: 700; margin-bottom: 6px; }
+  header p { color: var(--text-secondary); font-size: 15px; }
+
+  /* Drop zone */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .35s cubic-bezier(.4,0,.2,1);
+    position: relative;
+    overflow: hidden;
+  }
+  .drop-zone.compact {
+    padding: 14px 24px;
+    border-style: solid;
+    border-color: var(--border);
+  }
+  .drop-zone.compact svg { width: 20px; height: 20px; margin-bottom: 0; display: inline; vertical-align: -3px; margin-right: 6px; }
+  .drop-zone.compact .main-text { font-size: 14px; display: inline; font-weight: 500; }
+  .drop-zone.compact .sub-text { display: none; }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--primary);
+    background: #f0f4ff;
+  }
+  .drop-zone.drag-over { transform: scale(1.01); }
+  .drop-zone svg { width: 48px; height: 48px; color: var(--primary); margin-bottom: 12px; transition: all .35s; }
+  .drop-zone .main-text { font-size: 17px; font-weight: 600; margin-bottom: 4px; transition: all .35s; }
+  .drop-zone .sub-text { font-size: 13px; color: var(--text-secondary); transition: all .35s; }
+  .drop-zone input[type="file"] {
+    position: absolute; inset: 0; opacity: 0; cursor: pointer;
+  }
+
+  /* Action buttons row */
+  .action-row {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 14px;
+    flex-wrap: wrap;
+  }
+
+  /* Warning banner */
+  .warning-banner {
+    display: none;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: var(--radius);
+    padding: 12px 18px;
+    margin-top: 16px;
+    font-size: 13px;
+    color: #92400e;
+    line-height: 1.5;
+  }
+  .warning-banner.show { display: block; }
+  .warning-banner strong { color: #b45309; }
+
+  /* Folder info bar */
+  .folder-info-bar {
+    display: none;
+    align-items: center;
+    gap: 8px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: var(--radius);
+    padding: 10px 18px;
+    margin-top: 12px;
+    font-size: 14px;
+    color: #1e40af;
+    line-height: 1.5;
+  }
+  .folder-info-bar.show { display: flex; }
+  .folder-info-bar svg { flex-shrink: 0; color: #3b82f6; }
+  .folder-info-bar strong { color: #1e3a5f; }
+
+  /* Folder structure preview panel */
+  .folder-structure-panel {
+    display: none;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-top: 16px;
+    overflow: hidden;
+    box-shadow: var(--shadow);
+  }
+  .folder-structure-panel.show { display: block; }
+  .fsp-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 18px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .fsp-header svg { color: var(--primary); flex-shrink: 0; }
+  .fsp-summary {
+    margin-left: auto;
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
+  .fsp-tree {
+    padding: 12px 18px;
+    max-height: 280px;
+    overflow-y: auto;
+    font-size: 13px;
+    font-family: "SF Mono", "Menlo", "Monaco", monospace;
+    line-height: 1.8;
+    color: var(--text-secondary);
+  }
+  .fsp-tree .fsp-node {
+    padding: 2px 8px;
+    border-radius: 6px;
+    transition: background .15s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .fsp-tree .fsp-node:hover {
+    background: #f1f5f9;
+  }
+  .fsp-tree .fsp-folder {
+    color: #2563eb;
+    font-weight: 600;
+  }
+  .fsp-tree .fsp-file {
+    color: var(--text-secondary);
+  }
+  .fsp-tree .fsp-file-icon {
+    width: 14px; height: 14px; flex-shrink: 0; color: #94a3b8;
+  }
+  .fsp-tree .fsp-folder-icon {
+    width: 16px; height: 16px; flex-shrink: 0; color: #3b82f6;
+  }
+  .fsp-tree .fsp-count {
+    color: var(--success);
+    font-weight: 600;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 12px;
+    margin-left: 4px;
+  }
+  .fsp-tree .fsp-indent {
+    display: inline-block;
+    width: 20px;
+    flex-shrink: 0;
+    border-left: 1px solid #e2e8f0;
+    height: 100%;
+    min-height: 18px;
+  }
+  .fsp-actions {
+    display: flex;
+    gap: 10px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border);
+    background: #f8fafc;
+    justify-content: flex-end;
+  }
+
+  /* Settings bar */
+  .settings-bar {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    flex-wrap: wrap;
+    background: var(--card);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin-top: 16px;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    transform: translateY(-10px);
+    transition: opacity .35s ease, transform .35s ease;
+  }
+  .settings-bar.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .setting-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .setting-group label { color: var(--text-secondary); white-space: nowrap; }
+  .setting-group input[type="range"] { width: 140px; accent-color: var(--primary); }
+  .setting-group .quality-val { font-weight: 600; min-width: 36px; text-align: center; color: var(--primary); }
+  .setting-group select {
+    padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; background: #fff;
+  }
+  .settings-bar .spacer { flex: 1; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 18px;
+    border: none;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-outline { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+  .btn-outline:hover:not(:disabled) { background: #f0f4ff; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: #dc2626; }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-success:hover:not(:disabled) { background: #16a34a; }
+  .btn-warning { background: var(--warning); color: #fff; }
+  .btn-warning:hover:not(:disabled) { background: #d97706; }
+  .btn-sm { padding: 5px 12px; font-size: 13px; }
+
+  /* Stats bar */
+  .stats-bar {
+    display: flex; gap: 24px; flex-wrap: wrap; margin-top: 20px; padding: 0 4px;
+  }
+  .stat-item { font-size: 14px; color: var(--text-secondary); }
+  .stat-item strong { color: var(--text); font-weight: 700; }
+  .stat-item .reduction { color: var(--success); font-weight: 700; }
+
+  /* Quality slider labels */
+  .quality-labels {
+    display: flex; justify-content: space-between; width: 140px;
+    font-size: 10px; color: var(--text-secondary); margin-top: -2px;
+    position: relative;
+  }
+  .quality-labels span { transition: color .2s, font-weight .2s; }
+  .quality-labels span.active { color: var(--primary); font-weight: 700; }
+
+  /* Result summary card */
+  .result-summary {
+    display: none;
+    background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%);
+    border: 1px solid #bbf7d0;
+    border-radius: var(--radius);
+    padding: 20px 24px;
+    margin-top: 16px;
+    animation: fadeIn .5s ease;
+  }
+  .result-summary.show { display: block; }
+  .result-summary .rs-header {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 12px;
+  }
+  .result-summary .rs-icon {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--success); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; flex-shrink: 0;
+  }
+  .result-summary .rs-title { font-size: 16px; font-weight: 700; color: #166534; }
+  .result-summary .rs-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px;
+  }
+  .result-summary .rs-item { text-align: center; }
+  .result-summary .rs-value { font-size: 20px; font-weight: 700; color: var(--text); }
+  .result-summary .rs-label { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+
+  /* Toast notification */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px; z-index: 300;
+    background: #1e293b; color: #fff; padding: 14px 22px;
+    border-radius: 10px; font-size: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.2);
+    transform: translateY(20px); opacity: 0;
+    transition: all .35s cubic-bezier(.4,0,.2,1);
+    pointer-events: none; max-width: 380px;
+  }
+  .toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+
+  /* Progress bar filename */
+  .op-filename {
+    font-size: 12px; color: var(--text-secondary); margin-top: 4px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* Overall progress */
+  .overall-progress {
+    display: none;
+    margin-top: 16px;
+    padding: 14px 20px;
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+  }
+  .overall-progress.show { display: block; }
+  .overall-progress .op-header {
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;
+  }
+  .overall-progress .op-label { font-size: 14px; font-weight: 600; }
+  .overall-progress .op-count { font-size: 13px; color: var(--text-secondary); }
+  .overall-progress .op-bar-wrap {
+    height: 8px; background: #e2e8f0; border-radius: 4px; overflow: hidden;
+  }
+  .overall-progress .op-bar {
+    height: 100%; background: var(--primary); border-radius: 4px;
+    transition: width .3s; width: 0%;
+  }
+  .overall-progress .op-bar.done { background: var(--success); }
+
+  /* File list */
+  .file-list { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .file-card {
+    background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+    padding: 14px 18px; display: flex; align-items: center; gap: 14px;
+    transition: all .2s ease; animation: fadeIn .3s ease;
+  }
+  .file-card:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(0,0,0,.1);
+  }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  .file-card .thumb {
+    width: 56px; height: 56px; border-radius: 8px; object-fit: cover;
+    background: #f1f5f9; flex-shrink: 0;
+  }
+  .file-card .info { flex: 1; min-width: 0; }
+  .file-card .filename {
+    font-size: 14px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .file-card .meta {
+    font-size: 12px; color: var(--text-secondary); display: flex; gap: 12px; margin-top: 2px;
+  }
+  .file-card .meta .saved { color: var(--success); font-weight: 600; }
+  .file-card .progress-wrap { height: 4px; background: #e2e8f0; border-radius: 2px; margin-top: 6px; overflow: hidden; }
+  .file-card .progress-bar { height: 100%; background: var(--primary); border-radius: 2px; transition: width .3s; }
+  .file-card .actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .file-card .status-badge {
+    font-size: 12px; padding: 3px 10px; border-radius: 20px; font-weight: 600; white-space: nowrap;
+  }
+  .badge-waiting { background: #f1f5f9; color: #64748b; }
+  .badge-processing { background: #eff6ff; color: #3b82f6; }
+  .badge-done { background: #f0fdf4; color: #16a34a; }
+  .badge-replaced { background: #f0fdf4; color: #16a34a; }
+  .badge-error { background: #fef2f2; color: #dc2626; }
+
+  /* Preview modal */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 100;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-overlay.active { display: flex; }
+  .modal-content {
+    background: var(--card); border-radius: var(--radius); max-width: 900px;
+    width: 100%; max-height: 90vh; overflow: auto; box-shadow: var(--shadow-lg); padding: 24px;
+  }
+  .modal-header {
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;
+  }
+  .modal-header h3 { font-size: 18px; }
+  .modal-close {
+    width: 32px; height: 32px; border: none; background: #f1f5f9;
+    border-radius: 8px; cursor: pointer; font-size: 18px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .compare-container { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .compare-side { text-align: center; }
+  .compare-side img { max-width: 100%; max-height: 360px; border-radius: 8px; border: 1px solid var(--border); }
+  .compare-side .label { font-size: 13px; font-weight: 600; margin-bottom: 8px; color: var(--text-secondary); }
+  .compare-side .size-label { font-size: 13px; margin-top: 6px; color: var(--text-secondary); }
+
+  /* Confirm dialog */
+  .confirm-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 200;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+    opacity: 0; transition: opacity .25s ease;
+  }
+  .confirm-overlay.active { display: flex; }
+  .confirm-overlay.visible { opacity: 1; }
+  .confirm-box {
+    background: var(--card); border-radius: var(--radius); padding: 28px;
+    max-width: 440px; width: 100%; box-shadow: var(--shadow-lg); text-align: center;
+    transform: scale(.92); transition: transform .25s cubic-bezier(.4,0,.2,1);
+  }
+  .confirm-overlay.visible .confirm-box { transform: scale(1); }
+  .confirm-box .confirm-icon {
+    width: 48px; height: 48px; border-radius: 50%; margin: 0 auto 14px;
+    background: #fef2f2; color: var(--danger);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 24px;
+  }
+  .confirm-box h3 { font-size: 18px; margin-bottom: 10px; }
+  .confirm-box p { font-size: 14px; color: var(--text-secondary); margin-bottom: 20px; line-height: 1.6; }
+  .confirm-box .confirm-actions { display: flex; gap: 10px; justify-content: center; }
+
+  /* Responsive */
+  @media (max-width: 640px) {
+    .container { padding: 20px 12px 40px; }
+    .settings-bar { flex-direction: column; align-items: stretch; gap: 12px; }
+    .settings-bar .spacer { display: none; }
+    .compare-container { grid-template-columns: 1fr; }
+    .file-card { flex-wrap: wrap; }
+    .file-card .actions { width: 100%; justify-content: flex-end; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>图片压缩工具</h1>
+    <p>纯浏览器端压缩，图片不会上传到任何服务器 · 支持 JPG / PNG / WebP · PNG 有损压缩</p>
+  </header>
+
+  <!-- Drop zone -->
+  <div class="drop-zone" id="dropZone">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+      <polyline points="17 8 12 3 7 8"/>
+      <line x1="12" y1="3" x2="12" y2="15"/>
+    </svg>
+    <div class="main-text">拖拽图片或文件夹到这里，或点击选择文件</div>
+    <div class="sub-text">拖入文件夹将自动扫描并压缩替换 · 支持批量上传，单次不限数量</div>
+    <input type="file" id="fileInput" multiple accept="image/jpeg,image/png,image/webp">
+  </div>
+
+  <!-- Action buttons -->
+  <div class="action-row">
+    <button class="btn btn-outline" id="folderReplaceBtn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      选择文件夹（压缩并替换原文件）
+    </button>
+    <button class="btn btn-outline" id="folderBtn">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      选择文件夹（下载 ZIP）
+    </button>
+    <input type="file" id="folderInput" webkitdirectory style="display:none">
+  </div>
+
+  <!-- Warning banner for replace mode -->
+  <div class="warning-banner" id="warningBanner">
+    <strong>⚠ 替换模式：</strong>压缩后将直接覆盖原文件，操作不可撤销。建议先备份重要图片。
+  </div>
+
+  <!-- Folder info bar (shown when folder is dropped in Electron) -->
+  <div class="folder-info-bar" id="folderInfoBar" style="display:none">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+    <span id="folderInfoText"></span>
+  </div>
+
+  <!-- Folder structure preview panel -->
+  <div class="folder-structure-panel" id="folderStructurePanel">
+    <div class="fsp-header">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+      <span>文件夹结构预览</span>
+      <span class="fsp-summary" id="fspSummary"></span>
+    </div>
+    <div class="fsp-tree" id="fspTree"></div>
+    <div class="fsp-actions">
+      <button class="btn btn-primary" id="fspConfirmBtn">确认压缩并替换全部</button>
+      <button class="btn btn-outline" id="fspCancelBtn">取消</button>
+    </div>
+  </div>
+
+  <!-- Settings -->
+  <div class="settings-bar" id="settingsBar" style="display:none">
+    <div class="setting-group">
+      <label>压缩质量</label>
+      <div>
+        <input type="range" id="quality" min="10" max="100" value="75">
+        <div class="quality-labels" id="qualityLabels">
+          <span data-range="0-33">小文件</span>
+          <span data-range="34-66">平衡</span>
+          <span data-range="67-100">高质量</span>
+        </div>
+      </div>
+      <span class="quality-val" id="qualityVal">75%</span>
+    </div>
+    <div class="setting-group">
+      <label>输出格式</label>
+      <select id="outputFormat">
+        <option value="auto">自动（保持原格式）</option>
+        <option value="image/jpeg">JPEG</option>
+        <option value="image/webp">WebP</option>
+        <option value="image/png">PNG</option>
+      </select>
+    </div>
+    <div class="setting-group">
+      <label>最大宽度</label>
+      <select id="maxWidth">
+        <option value="0">不限</option>
+        <option value="3840">4K (3840px)</option>
+        <option value="1920">1080p (1920px)</option>
+        <option value="1280">720p (1280px)</option>
+        <option value="800">800px</option>
+      </select>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn btn-primary" id="compressAllBtn">压缩全部</button>
+    <button class="btn btn-outline" id="downloadAllBtn" disabled>打包下载 ZIP</button>
+    <button class="btn btn-danger btn-sm" id="clearBtn">清空</button>
+  </div>
+
+  <!-- Overall progress -->
+  <div class="overall-progress" id="overallProgress">
+    <div class="op-header">
+      <span class="op-label" id="opLabel">正在处理...</span>
+      <span class="op-count" id="opCount">0 / 0</span>
+    </div>
+    <div class="op-bar-wrap"><div class="op-bar" id="opBar"></div></div>
+    <div class="op-filename" id="opFilename"></div>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-bar" id="statsBar" style="display:none">
+    <div class="stat-item">共 <strong id="statCount">0</strong> 张</div>
+    <div class="stat-item">原始大小 <strong id="statOriginal">0 KB</strong></div>
+    <div class="stat-item">压缩后 <strong id="statCompressed">0 KB</strong></div>
+    <div class="stat-item">节省 <span class="reduction" id="statReduction">0%</span></div>
+  </div>
+
+  <!-- Result summary (shown after compression completes) -->
+  <div class="result-summary" id="resultSummary">
+    <div class="rs-header">
+      <div class="rs-icon">✓</div>
+      <div class="rs-title" id="rsTitle">压缩完成</div>
+    </div>
+    <div class="rs-grid">
+      <div class="rs-item"><div class="rs-value" id="rsCount">0</div><div class="rs-label">处理文件</div></div>
+      <div class="rs-item"><div class="rs-value" id="rsSaved">0</div><div class="rs-label">节省空间</div></div>
+      <div class="rs-item"><div class="rs-value" id="rsPercent">0%</div><div class="rs-label">平均压缩率</div></div>
+      <div class="rs-item"><div class="rs-value" id="rsTime">0s</div><div class="rs-label">耗时</div></div>
+    </div>
+  </div>
+
+  <!-- File list -->
+  <div class="file-list" id="fileList"></div>
+</div>
+
+<!-- Toast notification -->
+<div class="toast" id="toast"></div>
+
+<!-- Confirm dialog -->
+<div class="confirm-overlay" id="confirmOverlay">
+  <div class="confirm-box">
+    <div class="confirm-icon" id="confirmIcon">⚠</div>
+    <h3 id="confirmTitle">确认操作</h3>
+    <p id="confirmMsg">确认要继续吗？</p>
+    <div class="confirm-actions">
+      <button class="btn btn-outline" id="confirmCancel">取消</button>
+      <button class="btn btn-warning" id="confirmOk">确认继续</button>
+    </div>
+  </div>
+</div>
+
+<!-- Preview Modal -->
+<div class="modal-overlay" id="previewModal">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3 id="previewTitle">对比预览</h3>
+      <button class="modal-close" id="modalClose">&times;</button>
+    </div>
+    <div class="compare-container">
+      <div class="compare-side">
+        <div class="label">原图</div>
+        <img id="previewOriginal" src="" alt="original">
+        <div class="size-label" id="previewOrigSize"></div>
+      </div>
+      <div class="compare-side">
+        <div class="label">压缩后</div>
+        <img id="previewCompressed" src="" alt="compressed">
+        <div class="size-label" id="previewCompSize"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ── State ──
+  const files = []; // { id, file, originalUrl, compressedBlob, compressedUrl, status, progress, relativePath, fileHandle?, fullPath? }
+  let idCounter = 0;
+  let replaceMode = false;   // true = will write back to original folder
+  let dirHandle = null;      // FileSystemDirectoryHandle for replace mode
+  let electronFolderPath = null; // folder path for Electron replace mode
+  const VALID_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  const isElectron = !!(window.electronAPI);
+
+  // ─ Check CDN libraries at startup ──
+  console.log('UPNG available:', typeof UPNG !== 'undefined');
+  console.log('pako available:', typeof pako !== 'undefined');
+  console.log('JSZip available:', typeof JSZip !== 'undefined');
+  if (typeof UPNG === 'undefined') {
+    console.error('UPNG.js failed to load! PNG compression will not work.');
+  }
+
+  // ── Electron compatibility ──
+  // hasFSAccess() is defined below and already handles Electron mode
+
+  // ── DOM refs ──
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const folderBtn = document.getElementById('folderBtn');
+  const folderInput = document.getElementById('folderInput');
+  const folderReplaceBtn = document.getElementById('folderReplaceBtn');
+  const warningBanner = document.getElementById('warningBanner');
+  const settingsBar = document.getElementById('settingsBar');
+  const quality = document.getElementById('quality');
+  const qualityVal = document.getElementById('qualityVal');
+  const outputFormat = document.getElementById('outputFormat');
+  const maxWidthSel = document.getElementById('maxWidth');
+  const compressAllBtn = document.getElementById('compressAllBtn');
+  const downloadAllBtn = document.getElementById('downloadAllBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const fileListEl = document.getElementById('fileList');
+  const statsBar = document.getElementById('statsBar');
+  const previewModal = document.getElementById('previewModal');
+  const modalClose = document.getElementById('modalClose');
+  const overallProgress = document.getElementById('overallProgress');
+  const opLabel = document.getElementById('opLabel');
+  const opCount = document.getElementById('opCount');
+  const opBar = document.getElementById('opBar');
+  const confirmOverlay = document.getElementById('confirmOverlay');
+  const confirmTitle = document.getElementById('confirmTitle');
+  const confirmMsg = document.getElementById('confirmMsg');
+  const confirmCancel = document.getElementById('confirmCancel');
+  const confirmOk = document.getElementById('confirmOk');
+  const folderStructurePanel = document.getElementById('folderStructurePanel');
+  const fspTree = document.getElementById('fspTree');
+  const fspSummary = document.getElementById('fspSummary');
+  const fspConfirmBtn = document.getElementById('fspConfirmBtn');
+  const fspCancelBtn = document.getElementById('fspCancelBtn');
+  const qualityLabels = document.getElementById('qualityLabels');
+  const opFilename = document.getElementById('opFilename');
+  const resultSummary = document.getElementById('resultSummary');
+  const toastEl = document.getElementById('toast');
+
+  // ─ Helpers ──
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function getExt(name) { return name.split('.').pop().toLowerCase(); }
+
+  function showConfirm(title, msg) {
+    return new Promise(resolve => {
+      confirmTitle.textContent = title;
+      confirmMsg.innerHTML = msg;
+      confirmOverlay.classList.add('active');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => confirmOverlay.classList.add('visible'));
+      });
+      const cleanup = (val) => {
+        confirmOverlay.classList.remove('visible');
+        setTimeout(() => {
+          confirmOverlay.classList.remove('active');
+          confirmOk.onclick = null;
+          confirmCancel.onclick = null;
+          resolve(val);
+        }, 250);
+      };
+      confirmOk.onclick = () => cleanup(true);
+      confirmCancel.onclick = () => cleanup(false);
+    });
+  }
+
+  function showOverallProgress(label, current, total, filename) {
+    overallProgress.classList.add('show');
+    opLabel.textContent = label;
+    opCount.textContent = current + ' / ' + total;
+    opBar.style.width = (total > 0 ? (current / total * 100) : 0) + '%';
+    if (opFilename) opFilename.textContent = filename || '';
+  }
+
+  function hideOverallProgress() {
+    opBar.classList.add('done');
+    opFilename.textContent = '';
+    setTimeout(() => {
+      overallProgress.classList.remove('show');
+      opBar.classList.remove('done');
+      opBar.style.width = '0%';
+    }, 1500);
+  }
+
+  function showToast(msg, duration) {
+    duration = duration || 3000;
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    setTimeout(() => toastEl.classList.remove('show'), duration);
+  }
+
+  // -- Show settings bar with slide-in animation --
+  function showSettingsBar() {
+    settingsBar.style.display = '';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => settingsBar.classList.add('visible'));
+    });
+  }
+
+  function hideSettingsBar() {
+    settingsBar.classList.remove('visible');
+    setTimeout(() => { settingsBar.style.display = 'none'; }, 350);
+  }
+
+  // -- Collapse/expand drop zone --
+  function collapseDropZone() {
+    dropZone.classList.add('compact');
+  }
+  function expandDropZone() {
+    dropZone.classList.remove('compact');
+  }
+
+  // -- Build and display folder structure tree --
+  const FOLDER_SVG = '<svg class="fsp-folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+  const FILE_SVG = '<svg class="fsp-file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>';
+
+  function showFolderStructure(rootName, scannedFiles) {
+    // Build tree structure
+    const root = { _files: [], _children: {} };
+
+    for (const f of scannedFiles) {
+      const rel = (f.relativePath || f.name || '').replace(/\\/g, '/');
+      const parts = rel.split('/');
+      const fileName = parts.pop();
+
+      let node = root;
+      for (const part of parts) {
+        if (!node._children[part]) {
+          node._children[part] = { _files: [], _children: {} };
+        }
+        node = node._children[part];
+      }
+      node._files.push(fileName);
+    }
+
+    // Count folders
+    function countFolders(node) {
+      let count = Object.keys(node._children).length;
+      for (const key of Object.keys(node._children)) {
+        count += countFolders(node._children[key]);
+      }
+      return count;
+    }
+    const totalFolders = countFolders(root);
+
+    // Render tree with CSS classes
+    let html = '';
+
+    function indentHTML(level) {
+      let s = '';
+      for (let i = 0; i < level; i++) s += '<span class="fsp-indent"></span>';
+      return s;
+    }
+
+    function renderNode(node, indent, name) {
+      const fileCount = node._files.length;
+
+      if (name) {
+        html += '<div class="fsp-node" style="margin-left:' + (indent * 20) + 'px">';
+        html += FOLDER_SVG;
+        html += '<span class="fsp-folder">' + name + '/</span>';
+        html += '<span class="fsp-count">(' + fileCount + ' 张)</span>';
+        html += '</div>';
+      }
+
+      for (const f of node._files) {
+        html += '<div class="fsp-node" style="margin-left:' + ((indent + 1) * 20) + 'px">';
+        html += FILE_SVG;
+        html += '<span class="fsp-file">' + f + '</span>';
+        html += '</div>';
+      }
+
+      const childKeys = Object.keys(node._children);
+      for (const key of childKeys) {
+        renderNode(node._children[key], indent + 1, key);
+      }
+    }
+
+    const rootChildCount = Object.keys(root._children).length;
+
+    if (root._files.length > 0 || rootChildCount === 0) {
+      renderNode(root, 0, rootName);
+    } else {
+      html += '<div class="fsp-node" style="margin-left:0">';
+      html += FOLDER_SVG;
+      html += '<span class="fsp-folder">' + rootName + '/</span>';
+      html += '<span class="fsp-count">(' + scannedFiles.length + ' 张)</span>';
+      html += '</div>';
+      for (const key of Object.keys(root._children)) {
+        renderNode(root._children[key], 1, key);
+      }
+    }
+
+    fspTree.innerHTML = html;
+    fspSummary.textContent = scannedFiles.length + ' 张图片 · ' + totalFolders + ' 个子文件夹';
+    folderStructurePanel.classList.add('show');
+  }
+
+  function hideFolderStructure() {
+    folderStructurePanel.classList.remove('show');
+  }
+
+  function hasFSAccess() {
+    return isElectron || 'showDirectoryPicker' in window;
+  }
+
+  // ─ Drag & drop ──
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', async e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const items = e.dataTransfer.items;
+    if (items && items.length > 0) {
+      const entries = [];
+      for (let i = 0; i < items.length; i++) {
+        const entry = items[i].webkitGetAsEntry && items[i].webkitGetAsEntry();
+        if (entry) entries.push(entry);
+      }
+      if (entries.some(en => en.isDirectory)) {
+        await handleFolderDrop(entries);
+        return;
+      }
+    }
+    addFiles(e.dataTransfer.files);
+  });
+  fileInput.addEventListener('change', e => { addFiles(e.target.files); fileInput.value = ''; });
+
+  // ── Handle folder dropped on drop zone ──
+  async function handleFolderDrop(entries) {
+    if (isElectron) {
+      // Electron: read files from dropped folder using File API, show folder name, wait for user confirm
+      const folderName = entries.find(en => en.isDirectory)?.name || '文件夹';
+      replaceMode = true;
+      electronFolderPath = null; // will be set when user confirms
+      warningBanner.classList.add('show');
+
+      // Read files recursively from dropped folder
+      showOverallProgress('正在读取文件夹 "' + folderName + '"...', 0, 0);
+      const allFiles = [];
+      await readEntriesRecursiveAsync(entries, allFiles);
+
+      if (allFiles.length === 0) {
+        alert('未在文件夹中找到支持的图片文件（JPG/PNG/WebP）。');
+        hideOverallProgress();
+        replaceMode = false;
+        warningBanner.classList.remove('show');
+        return;
+      }
+
+      // Add files to list (without fullPath yet - will be resolved on confirm)
+      for (const { file, relativePath } of allFiles) {
+        if (!VALID_TYPES.includes(file.type)) continue;
+        const id = ++idCounter;
+        const url = URL.createObjectURL(file);
+        files.push({
+          id, file, originalUrl: url, originalSize: file.size,
+          compressedBlob: null, compressedUrl: null,
+          status: 'waiting', progress: 0,
+          relativePath, fullPath: null, // placeholder - resolved on confirm
+          _droppedFolderName: folderName
+        });
+      }
+
+      hideOverallProgress();
+      render();
+      showSettingsBar();
+      statsBar.style.display = '';
+
+      // Show folder info bar
+      const folderInfoBar = document.getElementById('folderInfoBar');
+      const folderInfoText = document.getElementById('folderInfoText');
+      folderInfoText.innerHTML = '已拖入文件夹：<strong>' + folderName + '</strong>，共 ' + files.length + ' 张图片。请点击下方按钮确认压缩并替换。';
+      folderInfoBar.classList.add('show');
+
+      // Update compress button text to indicate confirm step
+      compressAllBtn.textContent = '确认压缩并替换「' + folderName + '」';
+      compressAllBtn.classList.remove('btn-primary');
+      compressAllBtn.classList.add('btn-warning');
+      return;
+    }
+    if (!hasFSAccess()) {
+      // Fallback: read files without write access (ZIP download mode)
+      replaceMode = false;
+      warningBanner.classList.remove('show');
+      readEntriesRecursive(entries);
+      return;
+    }
+
+    // Confirm with user
+    const ok = await showConfirm(
+      '检测到文件夹拖入',
+      '将扫描文件夹中的所有图片并<strong>直接压缩替换原文件</strong>，操作不可撤销。<br>建议先备份重要图片。'
+    );
+    if (!ok) return;
+
+    // Get write access via showDirectoryPicker
+    try {
+      dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    } catch (e) {
+      return; // user cancelled
+    }
+    replaceMode = true;
+    warningBanner.classList.add('show');
+
+    // Scan the selected directory (user should pick the same folder)
+    showOverallProgress('正在扫描文件夹...', 0, 0);
+    const scanned = [];
+    await scanDirectory(dirHandle, '', scanned);
+
+    if (scanned.length === 0) {
+      alert('未在文件夹中找到支持的图片文件（JPG/PNG/WebP）。');
+      hideOverallProgress();
+      replaceMode = false;
+      warningBanner.classList.remove('show');
+      dirHandle = null;
+      return;
+    }
+
+    for (const { file, handle, relativePath } of scanned) {
+      const id = ++idCounter;
+      const url = URL.createObjectURL(file);
+      files.push({
+        id, file, originalUrl: url, originalSize: file.size,
+        compressedBlob: null, compressedUrl: null,
+        status: 'waiting', progress: 0,
+        relativePath, fileHandle: handle
+      });
+    }
+
+    render();
+    showSettingsBar();
+    statsBar.style.display = '';
+
+    await compressAndReplaceAll();
+  }
+
+  // ── Folder button (ZIP download mode) ──
+  folderBtn.addEventListener('click', () => {
+    replaceMode = false;
+    warningBanner.classList.remove('show');
+    folderInput.click();
+  });
+  folderInput.addEventListener('change', e => {
+    addFolderFiles(e.target.files);
+    folderInput.value = '';
+  });
+
+  // ── Folder button (replace mode) ──
+  folderReplaceBtn.addEventListener('click', async () => {
+    if (isElectron) {
+      await electronSelectAndReplace();
+      return;
+    }
+    if (!hasFSAccess()) {
+      alert('此功能需要 Chrome 或 Edge 浏览器（需要 File System Access API 支持）。\n\n你可以使用上方的「选择文件夹（下载 ZIP）」作为替代方案。');
+      return;
+    }
+    try {
+      dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+    } catch (e) {
+      return; // user cancelled
+    }
+    replaceMode = true;
+    warningBanner.classList.add('show');
+
+    // Confirm
+    const ok = await showConfirm(
+      '确认替换原文件？',
+      '压缩后将<strong>直接覆盖</strong>文件夹中的原始图片，操作不可撤销。<br>建议先备份重要图片。'
+    );
+    if (!ok) {
+      replaceMode = false;
+      warningBanner.classList.remove('show');
+      dirHandle = null;
+      return;
+    }
+
+    // Scan folder recursively
+    showOverallProgress('正在扫描文件夹...', 0, 0);
+    const scanned = [];
+    await scanDirectory(dirHandle, '', scanned);
+
+    if (scanned.length === 0) {
+      alert('未在文件夹中找到支持的图片文件（JPG/PNG/WebP）。');
+      hideOverallProgress();
+      replaceMode = false;
+      warningBanner.classList.remove('show');
+      dirHandle = null;
+      return;
+    }
+
+    // Add files with handles
+    for (const { file, handle, relativePath } of scanned) {
+      const id = ++idCounter;
+      const url = URL.createObjectURL(file);
+      files.push({
+        id, file, originalUrl: url, originalSize: file.size,
+        compressedBlob: null, compressedUrl: null,
+        status: 'waiting', progress: 0,
+        relativePath,
+        fileHandle: handle
+      });
+    }
+
+    render();
+    showSettingsBar();
+    statsBar.style.display = '';
+
+    // Auto-start compress & replace
+    await compressAndReplaceAll();
+  });
+
+  // ─ Electron: select folder and replace ─
+  // ── Pending folder data (for structure preview flow) ──
+  let pendingFolderPath = null;
+  let pendingScannedFiles = null;
+
+  async function electronSelectAndReplace() {
+    const folderPath = await window.electronAPI.selectFolder();
+    if (!folderPath) return;
+
+    // Scan folder via IPC (just get file list, don't read data yet)
+    showOverallProgress('正在扫描文件夹...', 0, 0);
+    const scanned = await window.electronAPI.scanFolder(folderPath);
+
+    if (!scanned || scanned.length === 0) {
+      alert('未在文件夹中找到支持的图片文件（JPG/PNG/WebP）。');
+      hideOverallProgress();
+      return;
+    }
+
+    hideOverallProgress();
+
+    // Show folder structure preview
+    const folderName = folderPath.split(/[\\/]/).pop() || folderPath;
+    showFolderStructure(folderName, scanned);
+
+    // Store pending data
+    pendingFolderPath = folderPath;
+    pendingScannedFiles = scanned;
+
+    // Show warning banner
+    replaceMode = true;
+    warningBanner.classList.add('show');
+  }
+
+  // ── Execute compression after folder structure confirm ──
+  async function executeFolderCompress() {
+    if (!pendingFolderPath || !pendingScannedFiles) return;
+
+    const folderPath = pendingFolderPath;
+    const scanned = pendingScannedFiles;
+    const folderName = folderPath.split(/[\\/]/).pop() || folderPath;
+
+    // Final confirm dialog
+    const ok = await showConfirm(
+      '确认压缩并替换？',
+      '即将压缩 <strong>「' + folderName + '」</strong> 及其子文件夹中共 ' + scanned.length + ' 张图片，并<strong>直接覆盖原文件</strong>，操作不可撤销。<br>建议先备份重要图片。'
+    );
+    if (!ok) return;
+
+    hideFolderStructure();
+    electronFolderPath = folderPath;
+
+    // Show folder info bar
+    const folderInfoBar = document.getElementById('folderInfoBar');
+    const folderInfoText = document.getElementById('folderInfoText');
+    folderInfoText.innerHTML = '已选择文件夹：<strong>' + folderName + '</strong>，共 ' + scanned.length + ' 张图片，将保持原有目录结构压缩替换。';
+    folderInfoBar.classList.add('show');
+
+    // Read files and add to list
+    showOverallProgress('正在读取文件...', 0, scanned.length);
+    let readCount = 0;
+
+    for (const { fullPath, relativePath, name } of scanned) {
+      const result = await window.electronAPI.readFile(fullPath);
+      readCount++;
+      showOverallProgress('正在读取文件...', readCount, scanned.length);
+      if (!result) continue;
+
+      // Decode base64 data to Uint8Array
+      const binaryString = atob(result.data);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+
+      const safeName = name || relativePath.split(/[\\/]/).pop() || 'unknown';
+      const ext = safeName.split('.').pop().toLowerCase();
+      const mimeMap = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+      const mimeType = mimeMap[ext] || 'image/jpeg';
+      const file = new File([bytes], safeName, { type: mimeType });
+
+      const id = ++idCounter;
+      const url = URL.createObjectURL(file);
+      files.push({
+        id, file, originalUrl: url, originalSize: result.size,
+        compressedBlob: null, compressedUrl: null,
+        status: 'waiting', progress: 0,
+        relativePath, fullPath
+      });
+    }
+
+    hideOverallProgress();
+    render();
+    showSettingsBar();
+    statsBar.style.display = '';
+
+    // Clear pending data
+    pendingFolderPath = null;
+    pendingScannedFiles = null;
+
+    await compressAndReplaceAll();
+  }
+
+  // Recursively scan FileSystemDirectoryHandle
+  async function scanDirectory(dirH, pathPrefix, results) {
+    for await (const [name, handle] of dirH) {
+      if (handle.kind === 'file') {
+        const ext = name.split('.').pop().toLowerCase();
+        const mimeMap = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+        if (!mimeMap[ext]) continue;
+        const file = await handle.getFile();
+        // Verify MIME type
+        if (!VALID_TYPES.includes(file.type)) continue;
+        results.push({ file, handle, relativePath: pathPrefix + name });
+      } else if (handle.kind === 'directory') {
+        await scanDirectory(handle, pathPrefix + name + '/', results);
+      }
+    }
+  }
+
+  // ── Async version: recursively read directory entries from drag & drop (returns files directly) ──
+  async function readEntriesRecursiveAsync(entries, results) {
+    for (const entry of entries) {
+      await traverseEntryAsync(entry, '', results);
+    }
+  }
+
+  function traverseEntryAsync(entry, pathPrefix, results) {
+    return new Promise((resolve) => {
+      if (entry.isFile) {
+        entry.file(file => {
+          results.push({ file, relativePath: pathPrefix + file.name });
+          resolve();
+        }, () => resolve()); // on error, skip
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const readAll = (accumulated) => {
+          reader.readEntries(batch => {
+            if (batch.length === 0) {
+              // Done reading this directory, resolve
+              resolve();
+            } else {
+              const promises = batch.map(child => traverseEntryAsync(child, pathPrefix + entry.name + '/', results));
+              Promise.all(promises).then(() => readAll(accumulated));
+            }
+          }, () => resolve()); // on error, stop
+        };
+        readAll([]);
+      } else {
+        resolve();
+      }
+    });
+  }
+
+  // ─ Recursively read directory entries from drag & drop ─
+  function readEntriesRecursive(entries) {
+    const allFiles = [];
+    let pending = 0;
+    function traverse(entry, pathPrefix) {
+      pending++;
+      if (entry.isFile) {
+        entry.file(file => {
+          allFiles.push({ file, relativePath: pathPrefix + file.name });
+          pending--;
+          if (pending === 0) finishDragFolderRead(allFiles);
+        });
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const readBatch = () => {
+          reader.readEntries(results => {
+            if (results.length === 0) { pending--; if (pending === 0) finishDragFolderRead(allFiles); return; }
+            for (const child of results) traverse(child, pathPrefix + entry.name + '/');
+            readBatch();
+          });
+        };
+        readBatch();
+      } else {
+        pending--;
+        if (pending === 0) finishDragFolderRead(allFiles);
+      }
+    }
+    for (const en of entries) traverse(en, '');
+  }
+
+  function finishDragFolderRead(fileList) {
+    let added = 0;
+    for (const { file, relativePath } of fileList) {
+      if (!VALID_TYPES.includes(file.type)) continue;
+      const id = ++idCounter;
+      const url = URL.createObjectURL(file);
+      files.push({ id, file, originalUrl: url, originalSize: file.size, compressedBlob: null, compressedUrl: null, status: 'waiting', progress: 0, relativePath });
+      added++;
+    }
+    if (added > 0) { render(); showSettingsBar(); statsBar.style.display = ''; collapseDropZone(); }
+  }
+
+  // ── Add files (regular) ──
+  function addFiles(fileListInput) {
+    let added = 0;
+    for (const f of fileListInput) {
+      if (!VALID_TYPES.includes(f.type)) continue;
+      const id = ++idCounter;
+      const url = URL.createObjectURL(f);
+      files.push({ id, file: f, originalUrl: url, originalSize: f.size, compressedBlob: null, compressedUrl: null, status: 'waiting', progress: 0, relativePath: f.name });
+      added++;
+    }
+    if (added > 0) { render(); showSettingsBar(); statsBar.style.display = ''; collapseDropZone(); }
+  }
+
+  // ── Add files from folder (webkitRelativePath) ──
+  function addFolderFiles(fileListInput) {
+    let added = 0;
+    let rootFolder = '';
+    for (const f of fileListInput) {
+      if (f.webkitRelativePath) { rootFolder = f.webkitRelativePath.split('/')[0]; break; }
+    }
+    for (const f of fileListInput) {
+      if (!VALID_TYPES.includes(f.type)) continue;
+      const id = ++idCounter;
+      const url = URL.createObjectURL(f);
+      let rel = f.webkitRelativePath || f.name;
+      if (rootFolder && rel.startsWith(rootFolder + '/')) rel = rel.slice(rootFolder.length + 1);
+      files.push({ id, file: f, originalUrl: url, originalSize: f.size, compressedBlob: null, compressedUrl: null, status: 'waiting', progress: 0, relativePath: rel });
+      added++;
+    }
+    if (added > 0) { render(); showSettingsBar(); statsBar.style.display = ''; collapseDropZone(); }
+  }
+
+  // ── Check if UPNG.js is available ──
+  function isUPNGAvailable() {
+    return typeof UPNG !== 'undefined' && typeof UPNG.encode === 'function';
+  }
+
+  // ── Compress PNG with UPNG.js (lossy via color quantization) ──
+  function compressPNG(canvas, w, h, q) {
+    if (!isUPNGAvailable()) {
+      console.warn('UPNG.js not loaded - CDN may be blocked. Falling back to canvas.toBlob.');
+      return null;
+    }
+
+    const ctx = canvas.getContext('2d');
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const rgba = new Uint8Array(imageData.data.buffer);
+
+    // Map quality (0-1) to number of colors for palette reduction
+    // Lower quality = fewer colors = smaller file
+    let colors;
+    if (q >= 0.95) colors = 0;
+    else if (q >= 0.8) colors = 256;
+    else if (q >= 0.6) colors = 128;
+    else if (q >= 0.4) colors = 64;
+    else if (q >= 0.2) colors = 32;
+    else colors = 16;
+
+    try {
+      const arrBuf = UPNG.encode([rgba], w, h, colors);
+      const blob = new Blob([arrBuf], { type: 'image/png' });
+      console.log('UPNG PNG compressed: ' + w + 'x' + h + ' colors=' + colors + ' size=' + blob.size);
+      return blob;
+    } catch (e) {
+      console.error('UPNG encode failed: ' + e.message);
+      return null;
+    }
+  }
+
+  // ── Compress single image ──
+  function compressImage(item) {
+    return new Promise((resolve) => {
+      item.status = 'processing';
+      item.progress = 30;
+      render();
+
+      const img = new Image();
+      img.onload = () => {
+        item.progress = 50;
+        render();
+
+        const q = parseInt(quality.value) / 100;
+        const maxW = parseInt(maxWidthSel.value);
+        let w = img.naturalWidth, h = img.naturalHeight;
+        if (maxW > 0 && w > maxW) { h = Math.round(h * (maxW / w)); w = maxW; }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+
+        let fmt = outputFormat.value;
+        if (fmt === 'auto') {
+          fmt = item.file.type || 'image/jpeg';
+        }
+
+        item.progress = 70;
+        render();
+
+        // Use UPNG.js for PNG compression (lossy via color quantization)
+        if (fmt === 'image/png') {
+          const blob = compressPNG(canvas, w, h, q);
+          if (!blob) { item.status = 'error'; item.progress = 0; render(); resolve(); return; }
+          if (blob.size >= item.file.size) {
+            item.compressedBlob = item.file;
+            item.compressedUrl = item.originalUrl;
+          } else {
+            item.compressedBlob = blob;
+            item.compressedUrl = URL.createObjectURL(blob);
+          }
+          item.status = 'done';
+          item.progress = 100;
+          render();
+          resolve();
+          return;
+        }
+
+        // For JPEG/WebP, use native canvas.toBlob
+        canvas.toBlob(blob => {
+          if (!blob) { item.status = 'error'; item.progress = 0; render(); resolve(); return; }
+          if (blob.size >= item.file.size) {
+            item.compressedBlob = item.file;
+            item.compressedUrl = item.originalUrl;
+          } else {
+            item.compressedBlob = blob;
+            item.compressedUrl = URL.createObjectURL(blob);
+          }
+          item.status = 'done';
+          item.progress = 100;
+          render();
+          resolve();
+        }, fmt, q);
+      };
+      img.onerror = () => { item.status = 'error'; item.progress = 0; render(); resolve(); };
+      img.src = item.originalUrl;
+    });
+  }
+
+  // ── Write compressed blob back to file ──
+  async function writeBackToHandle(item) {
+    try {
+      if (isElectron && item.fullPath) {
+        // Electron: use IPC to write file (base64 encoding)
+        const blob = item.compressedBlob;
+        const arrayBuffer = await blob.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
+        let binary = '';
+        for (let i = 0; i < bytes.length; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        const base64 = btoa(binary);
+        return await window.electronAPI.writeFile(item.fullPath, base64);
+      }
+      if (!item.fileHandle) return false;
+      // Browser: use File System Access API
+      const blob = item.compressedBlob;
+      const writable = await item.fileHandle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return true;
+    } catch (e) {
+      console.error('Write failed for', item.relativePath || item.fullPath, e);
+      return false;
+    }
+  }
+
+  // ── Compress all (manual button) ──
+  compressAllBtn.addEventListener('click', async () => {
+    // Electron dropped folder mode: need to resolve folder path first
+    if (isElectron && replaceMode && !electronFolderPath && !dirHandle) {
+      const folderName = files[0]?._droppedFolderName || '文件夹';
+      const ok = await showConfirm(
+        '确认压缩并替换？',
+        '即将压缩文件夹 <strong>「' + folderName + '」</strong> 中的 ' + files.length + ' 张图片，并<strong>直接覆盖原文件</strong>，操作不可撤销。<br>请确认下方选择的文件夹与拖入的文件夹一致。'
+      );
+      if (!ok) return;
+
+      // Open native folder picker
+      const folderPath = await window.electronAPI.selectFolder();
+      if (!folderPath) return;
+
+      // Scan folder to get full paths
+      showOverallProgress('正在匹配文件路径...', 0, 0);
+      const scanned = await window.electronAPI.scanFolder(folderPath);
+      if (!scanned || scanned.length === 0) {
+        alert('未在选择的文件夹中找到图片文件，请确认选择了正确的文件夹。');
+        hideOverallProgress();
+        return;
+      }
+
+      // Build a map from relativePath to fullPath
+      const pathMap = {};
+      for (const s of scanned) {
+        pathMap[s.relativePath.replace(/\\/g, '/')] = s.fullPath;
+        pathMap[s.name] = s.fullPath; // also map by filename for flat folders
+      }
+
+      // Match files
+      let matched = 0;
+      for (const item of files) {
+        const relPath = item.relativePath.replace(/\\/g, '/');
+        if (pathMap[relPath]) {
+          item.fullPath = pathMap[relPath];
+          matched++;
+        } else if (pathMap[item.file.name]) {
+          item.fullPath = pathMap[item.file.name];
+          matched++;
+        }
+      }
+
+      if (matched === 0) {
+        alert('无法匹配文件路径，请确认选择了正确的文件夹。');
+        hideOverallProgress();
+        return;
+      }
+
+      electronFolderPath = folderPath;
+      hideOverallProgress();
+
+      // Reset button style
+      compressAllBtn.classList.remove('btn-warning');
+      compressAllBtn.classList.add('btn-primary');
+      compressAllBtn.textContent = '压缩中...';
+
+      await compressAndReplaceAll();
+      return;
+    }
+
+    if (replaceMode && dirHandle) {
+      await compressAndReplaceAll();
+    } else {
+      compressAllBtn.disabled = true;
+      compressAllBtn.textContent = '压缩中...';
+      resultSummary.classList.remove('show');
+      const total = files.filter(f => f.status !== 'done').length;
+      let done = 0;
+      const startTime = Date.now();
+      showOverallProgress('正在压缩...', 0, total);
+      for (const item of files) {
+        if (item.status === 'done') continue;
+        showOverallProgress('正在压缩...', done, total, item.file.name || item.relativePath);
+        await compressImage(item);
+        done++;
+        showOverallProgress('正在压缩...', done, total);
+      }
+      hideOverallProgress();
+      compressAllBtn.disabled = false;
+      compressAllBtn.textContent = '压缩全部';
+      updateDownloadBtn();
+
+      // Show result summary
+      const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+      let totalSaved = 0, totalOrig = 0, doneCount = 0;
+      for (const f of files) {
+        const orig = f.originalSize || f.file.size;
+        totalOrig += orig;
+        if ((f.status === 'done' || f.status === 'replaced') && f.compressedBlob) {
+          totalSaved += orig - f.compressedBlob.size;
+          doneCount++;
+        }
+      }
+      const pct = totalOrig > 0 ? ((totalSaved / totalOrig) * 100).toFixed(1) : '0';
+      document.getElementById('rsCount').textContent = doneCount;
+      document.getElementById('rsSaved').textContent = formatSize(Math.max(0, totalSaved));
+      document.getElementById('rsPercent').textContent = pct + '%';
+      document.getElementById('rsTime').textContent = elapsed + 's';
+      document.getElementById('rsTitle').textContent = '压缩完成';
+      resultSummary.classList.add('show');
+      showToast('已完成 ' + doneCount + ' 张图片压缩，共节省 ' + formatSize(Math.max(0, totalSaved)));
+    }
+  });
+
+  // ── Auto compress + replace all ──
+  async function compressAndReplaceAll() {
+    const pending = files.filter(f => f.status !== 'done' && f.status !== 'replaced');
+    const total = pending.length;
+    if (total === 0) return;
+
+    compressAllBtn.disabled = true;
+    compressAllBtn.textContent = '处理中...';
+    resultSummary.classList.remove('show');
+
+    let done = 0;
+    const startTime = Date.now();
+    showOverallProgress('正在压缩并替换...', 0, total);
+
+    for (const item of files) {
+      if (item.status === 'done' || item.status === 'replaced') continue;
+
+      // Show current filename in progress
+      showOverallProgress(replaceMode ? '正在压缩并替换...' : '正在压缩...', done, total, item.file.name || item.relativePath);
+
+      // Compress
+      await compressImage(item);
+
+      if (item.status === 'done' && (item.fileHandle || item.fullPath) && item.compressedBlob !== item.file) {
+        // Write back
+        item.status = 'processing';
+        render();
+        const ok = await writeBackToHandle(item);
+        if (ok) {
+          item.status = 'replaced';
+          item.file = item.compressedBlob;
+        } else {
+          item.status = 'error';
+        }
+        render();
+      } else if (item.status === 'done' && (item.fileHandle || item.fullPath) && item.compressedBlob === item.file) {
+        item.status = 'replaced';
+        render();
+      }
+
+      done++;
+      showOverallProgress(replaceMode ? '正在压缩并替换...' : '正在压缩...', done, total);
+    }
+
+    hideOverallProgress();
+    compressAllBtn.disabled = false;
+    compressAllBtn.classList.remove('btn-warning');
+    compressAllBtn.classList.add('btn-primary');
+    compressAllBtn.textContent = replaceMode ? '重新压缩并替换' : '压缩全部';
+    updateDownloadBtn();
+
+    // Show result summary
+    const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
+    let totalSaved = 0, totalOrig = 0, doneCount = 0;
+    for (const f of files) {
+      const orig = f.originalSize || f.file.size;
+      totalOrig += orig;
+      if ((f.status === 'done' || f.status === 'replaced') && f.compressedBlob) {
+        totalSaved += orig - f.compressedBlob.size;
+        doneCount++;
+      }
+    }
+    const pct = totalOrig > 0 ? ((totalSaved / totalOrig) * 100).toFixed(1) : '0';
+
+    document.getElementById('rsCount').textContent = doneCount;
+    document.getElementById('rsSaved').textContent = formatSize(Math.max(0, totalSaved));
+    document.getElementById('rsPercent').textContent = pct + '%';
+    document.getElementById('rsTime').textContent = elapsed + 's';
+    document.getElementById('rsTitle').textContent = replaceMode ? '压缩替换完成' : '压缩完成';
+    resultSummary.classList.add('show');
+
+    // Toast notification
+    showToast('已完成 ' + doneCount + ' 张图片' + (replaceMode ? '替换' : '压缩') + '，共节省 ' + formatSize(Math.max(0, totalSaved)));
+  }
+
+  // ── Download single ──
+  function downloadOne(item) {
+    const blob = item.compressedBlob || item.file;
+    const ext = getExt(item.file.name);
+    const outName = item.file.name.replace(/\.[^.]+$/, '') + '_compressed.' + ext;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = outName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  // ── Download all as ZIP ──
+  downloadAllBtn.addEventListener('click', async () => {
+    const doneFiles = files.filter(f => f.status === 'done' || f.status === 'replaced');
+    if (doneFiles.length === 0) return;
+
+    downloadAllBtn.disabled = true;
+    downloadAllBtn.textContent = '打包中...';
+
+    const zip = new JSZip();
+    for (const item of doneFiles) {
+      const blob = item.compressedBlob || item.file;
+      const ext = getExt(item.file.name);
+      const relDir = item.relativePath.includes('/')
+        ? item.relativePath.substring(0, item.relativePath.lastIndexOf('/'))
+        : '';
+      const baseName = item.file.name.replace(/\.[^.]+$/, '') + '_compressed';
+      const outPath = relDir ? (relDir + '/' + baseName + '.' + ext) : (baseName + '.' + ext);
+      zip.file(outPath, blob);
+    }
+
+    const content = await zip.generateAsync({ type: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(content);
+    a.download = 'compressed_images.zip';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+
+    downloadAllBtn.disabled = false;
+    downloadAllBtn.textContent = '打包下载 ZIP';
+  });
+
+  // ── Clear ──
+  clearBtn.addEventListener('click', () => {
+    for (const item of files) {
+      URL.revokeObjectURL(item.originalUrl);
+      if (item.compressedUrl && item.compressedUrl !== item.originalUrl) URL.revokeObjectURL(item.compressedUrl);
+    }
+    files.length = 0;
+    replaceMode = false;
+    dirHandle = null;
+    electronFolderPath = null;
+    warningBanner.classList.remove('show');
+    document.getElementById('folderInfoBar').classList.remove('show');
+    hideFolderStructure();
+    pendingFolderPath = null;
+    pendingScannedFiles = null;
+    hideSettingsBar();
+    statsBar.style.display = 'none';
+    resultSummary.classList.remove('show');
+    expandDropZone();
+    overallProgress.classList.remove('show');
+    compressAllBtn.classList.remove('btn-warning');
+    compressAllBtn.classList.add('btn-primary');
+    compressAllBtn.textContent = '压缩全部';
+    render();
+  });
+
+  // ── Preview ──
+  function openPreview(item) {
+    if (item.status !== 'done' && item.status !== 'replaced') return;
+    document.getElementById('previewTitle').textContent = item.file.name;
+    document.getElementById('previewOriginal').src = item.originalUrl;
+    document.getElementById('previewCompressed').src = item.compressedUrl;
+    document.getElementById('previewOrigSize').textContent = '原始: ' + formatSize(item.originalSize || item.file.size);
+    document.getElementById('previewCompSize').textContent = '压缩后: ' + formatSize(item.compressedBlob.size);
+    previewModal.classList.add('active');
+  }
+  modalClose.addEventListener('click', () => previewModal.classList.remove('active'));
+  previewModal.addEventListener('click', e => { if (e.target === previewModal) previewModal.classList.remove('active'); });
+
+  // ── Remove single ──
+  function removeItem(id) {
+    const idx = files.findIndex(f => f.id === id);
+    if (idx === -1) return;
+    const item = files[idx];
+    URL.revokeObjectURL(item.originalUrl);
+    if (item.compressedUrl && item.compressedUrl !== item.originalUrl) URL.revokeObjectURL(item.compressedUrl);
+    files.splice(idx, 1);
+    if (files.length === 0) {
+      hideSettingsBar();
+      statsBar.style.display = 'none';
+      resultSummary.classList.remove('show');
+      expandDropZone();
+    }
+    render();
+    updateDownloadBtn();
+  }
+
+  // ── Folder structure panel buttons ──
+  fspConfirmBtn.addEventListener('click', async () => {
+    fspConfirmBtn.disabled = true;
+    fspConfirmBtn.textContent = '处理中...';
+    await executeFolderCompress();
+    fspConfirmBtn.disabled = false;
+    fspConfirmBtn.textContent = '确认压缩并替换全部';
+  });
+
+  fspCancelBtn.addEventListener('click', () => {
+    hideFolderStructure();
+    pendingFolderPath = null;
+    pendingScannedFiles = null;
+    replaceMode = false;
+    warningBanner.classList.remove('show');
+  });
+
+  function updateDownloadBtn() {
+    downloadAllBtn.disabled = !files.some(f => f.status === 'done' || f.status === 'replaced');
+  }
+
+  // ── Quality slider ──
+  function updateQualityLabels() {
+    const val = parseInt(quality.value);
+    const spans = qualityLabels.querySelectorAll('span');
+    spans.forEach(s => {
+      const [lo, hi] = s.dataset.range.split('-').map(Number);
+      s.classList.toggle('active', val >= lo && val <= hi);
+    });
+  }
+  quality.addEventListener('input', () => {
+    qualityVal.textContent = quality.value + '%';
+    updateQualityLabels();
+  });
+  updateQualityLabels(); // initial state
+
+  // ── Keyboard shortcuts ──
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      // Close preview modal
+      if (previewModal.classList.contains('active')) {
+        previewModal.classList.remove('active');
+        return;
+      }
+      // Close confirm dialog (cancel)
+      if (confirmOverlay.classList.contains('active') && confirmCancel.onclick) {
+        confirmCancel.click();
+        return;
+      }
+      // Close folder structure panel
+      if (folderStructurePanel.classList.contains('show')) {
+        fspCancelBtn.click();
+        return;
+      }
+    }
+  });
+
+  // ── Render ──
+  function render() {
+    let totalOrig = 0, totalComp = 0, doneCount = 0;
+    for (const f of files) {
+      totalOrig += f.originalSize || f.file.size;
+      if ((f.status === 'done' || f.status === 'replaced') && f.compressedBlob) {
+        totalComp += f.compressedBlob.size;
+        doneCount++;
+      }
+    }
+    document.getElementById('statCount').textContent = files.length;
+    document.getElementById('statOriginal').textContent = formatSize(totalOrig);
+    if (doneCount > 0) {
+      document.getElementById('statCompressed').textContent = formatSize(totalComp);
+      const pct = totalOrig > 0 ? ((1 - totalComp / totalOrig) * 100).toFixed(1) : 0;
+      document.getElementById('statReduction').textContent = pct + '%';
+    } else {
+      document.getElementById('statCompressed').textContent = '-';
+      document.getElementById('statReduction').textContent = '-';
+    }
+
+    fileListEl.innerHTML = '';
+    if (files.length === 0) return;
+
+    for (const item of files) {
+      const card = document.createElement('div');
+      card.className = 'file-card';
+
+      const badgeMap = { waiting: 'badge-waiting', processing: 'badge-processing', done: 'badge-done', replaced: 'badge-replaced', error: 'badge-error' };
+      const textMap = { waiting: '等待中', processing: '处理中...', done: '✓ 已完成', replaced: '✓ 已替换', error: '✕ 失败' };
+
+      let metaHTML = `<span>${formatSize(item.originalSize || item.file.size)}</span>`;
+      if ((item.status === 'done' || item.status === 'replaced') && item.compressedBlob) {
+        const origSize = item.originalSize || item.file.size;
+        const saved = origSize - item.compressedBlob.size;
+        const pct = ((saved / origSize) * 100).toFixed(1);
+        metaHTML += `<span>→ ${formatSize(item.compressedBlob.size)}</span>`;
+        metaHTML += `<span class="saved">-${pct}%</span>`;
+      }
+
+      let progressHTML = '';
+      if (item.status === 'processing') {
+        progressHTML = `<div class="progress-wrap"><div class="progress-bar" style="width:${item.progress}%"></div></div>`;
+      }
+
+      let actionsHTML = '';
+      if (item.status === 'done' || item.status === 'replaced') {
+        actionsHTML = `<button class="btn btn-outline btn-sm" data-action="preview" data-id="${item.id}">对比</button>`;
+        if (!replaceMode) {
+          actionsHTML += `<button class="btn btn-primary btn-sm" data-action="download" data-id="${item.id}">下载</button>`;
+        }
+      }
+      if (item.status === 'waiting' || item.status === 'error') {
+        actionsHTML = `<button class="btn btn-primary btn-sm" data-action="compress-one" data-id="${item.id}">压缩</button>`;
+      }
+      actionsHTML += `<button class="btn btn-sm" style="background:#f1f5f9;color:#64748b" data-action="remove" data-id="${item.id}">移除</button>`;
+
+      const subfolder = item.relativePath && item.relativePath.includes('/')
+        ? item.relativePath.substring(0, item.relativePath.lastIndexOf('/'))
+        : '';
+      const displayName = subfolder
+        ? `<span style="color:var(--text-secondary);font-weight:400">${subfolder}/</span>${item.file.name}`
+        : item.file.name;
+
+      card.innerHTML = `
+        <img class="thumb" src="${item.originalUrl}" alt="">
+        <div class="info">
+          <div class="filename" title="${item.relativePath || item.file.name}">${displayName}</div>
+          <div class="meta">${metaHTML}</div>
+          ${progressHTML}
+        </div>
+        <span class="status-badge ${badgeMap[item.status] || 'badge-waiting'}">${textMap[item.status] || '等待中'}</span>
+        <div class="actions">${actionsHTML}</div>
+      `;
+      fileListEl.appendChild(card);
+    }
+  }
+
+  // ── Delegated events ──
+  fileListEl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const id = parseInt(btn.dataset.id);
+    const action = btn.dataset.action;
+    const item = files.find(f => f.id === id);
+    if (!item) return;
+
+    if (action === 'download') downloadOne(item);
+    else if (action === 'preview') openPreview(item);
+    else if (action === 'remove') removeItem(id);
+    else if (action === 'compress-one') {
+      compressImage(item).then(() => { updateDownloadBtn(); render(); });
+    }
+  });
+
+  // ── Disable replace button if no API support (browser only) ──
+  if (!isElectron && !hasFSAccess()) {
+    folderReplaceBtn.title = '需要 Chrome / Edge 浏览器支持';
+    folderReplaceBtn.style.opacity = '0.6';
+  }
+
+  // Prevent default drag on body
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => e.preventDefault());
+})();
+</script>
+</body>
+</html>
